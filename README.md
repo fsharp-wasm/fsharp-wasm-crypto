@@ -23,6 +23,11 @@ let sealedText = Vault.seal p vault (Vault.unlock p vault mine) "finance" "till:
 
 Whoever makes a change must open every node it replaces, so give the administrating role a way into every other role.
 
+Layers can be skipped (give any node a direct way into an inner one) and the keys of an `all` gate are gathered in any order: the layers are a graph, not a stack.
+
+`FSharp.Wasm.Crypto.Accounts` makes the policy from the roles, grants and accounts of `FSharp.Wasm.Accounts` (`Graph.ofAccounts`), so who may read is said once. Accounts itself
+still keeps its own keyring; moving it onto the vault is the next step.
+
 ## State (2026-12-31)
 
 There: gates (either, all, k of n), what a holder opens and why, the change plan, and the vault: envelopes and epochs with X-Wing (X25519 + ML-KEM-768), AES-256-GCM and

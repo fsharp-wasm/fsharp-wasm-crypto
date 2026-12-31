@@ -3,9 +3,11 @@
   <ItemGroup>
     <Compile Include="GateTests.fs" />
     <Compile Include="VaultTests.fs" />
+    <Compile Include="AccountsTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/FSharp.Wasm.Crypto.Accounts/FSharp.Wasm.Crypto.Accounts.fsproj" />
     <ProjectReference Include="../../src/FSharp.Wasm.Crypto/FSharp.Wasm.Crypto.fsproj" />
     <PackageReference Include="Wasmecto" />
   </ItemGroup>

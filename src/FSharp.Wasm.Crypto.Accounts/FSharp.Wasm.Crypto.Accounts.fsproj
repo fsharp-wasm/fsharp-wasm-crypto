@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>The roles, kinds of data and accounts of FSharp.Wasm.Accounts as a key policy of FSharp.Wasm.Crypto.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Graph.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../FSharp.Wasm.Crypto/FSharp.Wasm.Crypto.fsproj" />
+    <PackageReference Include="FSharp.Wasm.Accounts" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="*.fsproj;**/*.fs" Exclude="obj/**;bin/**" Pack="true" PackagePath="fable/" />
+  </ItemGroup>
+</Project>
