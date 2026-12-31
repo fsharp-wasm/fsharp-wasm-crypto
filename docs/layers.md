@@ -37,8 +37,27 @@ Every entry says its algorithm suite, epoch and the vault revision that made it;
 (Ed25519 and ML-DSA-65, both must hold) with a key derived from the secret of its admin node. When that secret is replaced, the old key signs the handover to the new one. A
 reader pins the first key, obtained from somebody they trust, and the last revision seen (`Vault.verify`).
 
-Limits: somebody removed from the admin node keeps the old signing key and can sign a fork for a reader who has not seen the handover yet. Public keys of people joining must
-be checked by the admin before they are signed in. Data entries are not signed.
+## Reading is not writing
+
+What a node `n` seals is signed with the secret of `write:n`, a node with its own gate. Readers check the signature against the verification key published for that epoch.
+The signature says "a writer of n", not which person.
+
+## The witness
+
+Whoever held a key keeps it. A removed member could therefore sign a fork of an old vault, or a record dated into an old epoch. The witness is a key on the storing side:
+it countersigns a vault only if it extends the last one it accepted, and a record only if it is written with current keys. A reader who pins the witness's verification key
+refuses everything else. It can decrypt nothing.
+
+- Forging takes a removed member **and** the witness key together. Without a witness, neither forgery is prevented.
+- A record written offline before its key was replaced is refused and has to be written again.
+- A witness does not give freshness: the store can still show a new reader an old, genuine state.
+- Public keys of people joining must be checked by the admin before they are signed in.
+
+## Key length
+
+Every secret is 32 bytes (256 bits), the strength of AES-256, which a quantum search reduces to about 128 bits; that is considered sufficient. A longer secret would not
+raise the limit: the public-key parameters do (ML-KEM-768 and ML-DSA-65 are NIST category 3). A category 5 suite (ML-KEM-1024, ML-DSA-87) would be a new suite identifier.
+None is built, and the provider handles one suite at a time, so moving stored vaults to another one is not built either.
 
 ## Decided (2026-12-31)
 
@@ -57,5 +76,5 @@ A vault grows with the number of shares: a k-of-n gate needs k × C(n, k) of the
 
 ## Missing before real records
 
-Signed data entries (who may read a node can today also write under it), saving a vault, password roots, a browser bundle, and an independent review;
+Saving a vault and the witness's state, the server side that calls the witness, password roots, a browser bundle, and an independent review;
 `@noble/post-quantum` states that it has not been audited.

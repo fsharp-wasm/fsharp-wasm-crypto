@@ -26,12 +26,13 @@ let fake () : Provider =
       Sign = fun secret message -> "vk " + secret + "|" + message
       Verify = fun key message signature -> signature = key + "|" + message }
 
-let private people = [ "ana"; "ben"; "cleo"; "cleo-laptop" ]
+let private people = [ "ana"; "ben"; "cleo"; "cleo-laptop"; "dora" ]
 
 let private school : Policy =
     Map [ "role:director", Gate.any [ Key "ana" ]
           "role:bursar", Gate.any [ Key "ben"; Key "role:director" ]
-          "finance", Gate.any [ Key "role:director"; Key "role:bursar" ]
+          "finance", Gate.any [ Key "role:director"; Key "role:bursar"; Key "dora" ]
+          "write:finance", Gate.any [ Key "role:director"; Key "role:bursar" ]
           "safeguarding", Gate.any [ Key "role:director"; Gate.all [ Key "cleo"; Key "cleo-laptop" ] ] ]
 
 let private ok =
@@ -43,25 +44,27 @@ let story (p: Provider) (name: string) =
     let secrets = people |> List.map (fun n -> n, p.Random()) |> Map.ofList
     let joining = secrets |> Map.map (fun _ s -> p.Public s)
     let founded = Vault.found p "role:director" joining school |> ok |> fst
-    let anchor = { Signer = founded.Signer; Revision = founded.Revision }
+    let anchor = { Signer = founded.Signer; Revision = founded.Revision; Witness = "" }
     let keys (vault: Vault) (who: string list) = Vault.unlock p vault (who |> List.map (fun n -> n, secrets.[n]) |> Map.ofList)
-    let book = (Vault.seal p founded (keys founded [ "ben" ]) "finance" "till: 40").Value
+    let book = (Vault.write p founded (keys founded [ "ben" ]) "finance" "till: 40").Value
+    let witness = p.Random()
+    let pinned = { anchor with Witness = p.VerifyKey witness }
     let without = founded.Policy.Add("role:bursar", Gate.any [ Key "role:director" ])
 
     testList name [
         testCase "each opens their layers and no others" <| fun () ->
-            Expect.equal (Vault.read p founded (keys founded [ "ana" ]) "finance" book) (Some "till: 40") "director"
-            Expect.equal (Vault.read p founded (keys founded [ "cleo" ]) "finance" book) None "not hers"
+            Expect.equal (Vault.read p anchor founded (keys founded [ "ana" ]) book) (Some "till: 40") "director"
+            Expect.equal (Vault.read p anchor founded (keys founded [ "cleo" ]) book) None "not hers"
             Expect.isFalse ((keys founded [ "cleo" ]).ContainsKey "safeguarding") "one share is nothing"
             Expect.isTrue ((keys founded [ "cleo"; "cleo-laptop" ]).ContainsKey "safeguarding") "both"
 
         testCase "who was removed reads nothing new; who stays reads old and new" <| fun () ->
             let after = Vault.change p (keys founded [ "ana" ]) Map.empty without founded |> ok |> fst
-            let entry = (Vault.seal p after (keys after [ "ana" ]) "finance" "till: 90").Value
-            Expect.equal (Vault.read p after (keys after [ "ana" ]) "finance" entry) (Some "till: 90") "new"
-            Expect.equal (Vault.read p after (keys after [ "ana" ]) "finance" book) (Some "till: 40") "old"
-            Expect.equal (Vault.read p after (keys after [ "ben" ]) "finance" entry) None "removed"
-            Expect.equal (Vault.read p after (keys founded [ "ben" ]) "finance" entry) None "nor with the keys he kept"
+            let entry = (Vault.write p after (keys after [ "ana" ]) "finance" "till: 90").Value
+            Expect.equal (Vault.read p anchor after (keys after [ "ana" ]) entry) (Some "till: 90") "new"
+            Expect.equal (Vault.read p anchor after (keys after [ "ana" ]) book) (Some "till: 40") "old"
+            Expect.equal (Vault.read p anchor after (keys after [ "ben" ]) entry) None "removed"
+            Expect.equal (Vault.read p anchor after (keys founded [ "ben" ]) entry) None "nor with the keys he kept"
 
         testCase "nobody changes what they cannot open" <| fun () ->
             Expect.isTrue (Result.isError (Vault.change p (keys founded [ "ben" ]) Map.empty (school.Add("role:director", Gate.any [ Key "ana"; Key "ben" ])) founded)) "the bursar makes himself director"
@@ -84,6 +87,32 @@ let story (p: Provider) (name: string) =
             for forged in [ swapped; relabelled; own; { founded with Revision = 9 } ] do
                 Expect.isTrue (Result.isError (Vault.verify p anchor forged)) "refused"
             Expect.isFalse ((keys relabelled [ "ana" ]).ContainsKey "finance") "an unknown suite does not open"
+
+        testCase "who only reads cannot write" <| fun () ->
+            let reader = keys founded [ "dora" ]
+            Expect.equal (Vault.read p anchor founded reader book) (Some "till: 40") "reads"
+            Expect.isTrue ((Vault.write p founded reader "finance" "till: 0").IsNone) "writes nothing"
+            // with the reading key a record can be sealed, but the only signature to put on it is their own
+            let forged = { book with Signature = p.Sign secrets.["dora"] "anything" }
+            Expect.equal (Vault.read p anchor founded reader forged) None "unsigned"
+            Expect.isTrue (Result.isError (Vault.admit p witness founded forged)) "not admitted"
+
+        testCase "a removed member's old keys forge nothing the witness lets through" <| fun () ->
+            let stored, seen = Vault.countersign p witness { anchor with Revision = 0 } founded |> ok
+            let admitted = Vault.admit p witness stored book |> ok
+            let after = Vault.change p (keys stored [ "ana" ]) Map.empty (school.Add("role:director", Gate.any [ Key "ben" ])) stored |> ok |> fst
+            let current, seen = Vault.countersign p witness seen after |> ok
+            // ana, removed, forks the state she knew; a reader who missed the change holds only the first anchor
+            let fork = Vault.change p (keys stored [ "ana" ]) Map.empty (school.Add("role:bursar", Gate.any [ Key "role:director" ])) stored |> ok |> fst
+            Expect.isTrue (Result.isOk (Vault.verify p anchor fork)) "without a witness the fork passes"
+            Expect.isTrue (Result.isError (Vault.verify p pinned fork)) "with one it does not"
+            Expect.isTrue (Result.isError (Vault.countersign p witness seen fork)) "nor will the witness take it"
+            Expect.isTrue (Result.isOk (Vault.verify p pinned current)) "the real one does"
+            // the same for records signed with the writer key she kept
+            let late = (Vault.write p stored (keys stored [ "ana" ]) "finance" "till: 0").Value
+            Expect.isTrue (Result.isError (Vault.admit p witness current late)) "the witness refuses replaced keys"
+            Expect.equal (Vault.read p pinned current (keys current [ "ben" ]) late) None "and without its signature nobody takes it"
+            Expect.equal (Vault.read p pinned current (keys current [ "ben" ]) admitted) (Some "till: 40") "what was admitted stays readable"
 
         testCase "every layer says how and when it was made" <| fun () ->
             Expect.equal (founded.Nodes.["finance"].Suite, founded.Nodes.["finance"].Since, founded.Nodes.["finance"].Epoch) (p.Suite, 1, 0) "metadata"

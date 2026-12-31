@@ -34,10 +34,14 @@ let private tests =
             let opens login = Policy.reach (Graph.ofAccounts policy staff) (Set [ Graph.user login ]) |> Set.filter (fun n -> n.StartsWith "data:")
             Expect.equal (opens "ana", opens "ben", opens "cleo") (Set [ "data:finance"; "data:school" ], Set [ "data:finance"; "data:school" ], Set [ "data:school" ]) "as Grant says"
 
+        testCase "who only reads holds no writer key" <| fun () ->
+            let keys = Policy.reach (Graph.ofAccounts policy staff) (Set [ Graph.user "ben" ])
+            Expect.equal (keys.Contains "data:finance", keys.Contains(Vault.writers "data:finance")) (true, false) "bursar reads finance"
+
         testCase "disabling an account names the keys to replace" <| fun () ->
             let disabled = staff |> List.map (fun a -> if a.Login = "ben" then { a with Disabled = true } else a)
             let plan = Plan.make (Graph.ofAccounts policy staff) (Graph.ofAccounts policy disabled)
-            Expect.equal plan.Rotate (Set [ "role:bursar"; "data:finance"; "data:school"; "app" ]) "all he could open"
+            Expect.equal plan.Rotate (Set [ "role:bursar"; "data:finance"; "data:school"; "write:data:school"; "app" ]) "all they could open"
     ]
 
 let suites = [ tests ]
