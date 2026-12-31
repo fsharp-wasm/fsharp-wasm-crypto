@@ -2,6 +2,7 @@
   <PropertyGroup><AssemblyName>WasmTests</AssemblyName></PropertyGroup>
   <ItemGroup>
     <Compile Include="../FSharp.Wasm.Crypto.Tests/GateTests.fs" />
+    <Compile Include="../FSharp.Wasm.Crypto.Tests/VaultTests.fs" />
     <Compile Include="WasmTests.fs" />
   </ItemGroup>
   <ItemGroup>

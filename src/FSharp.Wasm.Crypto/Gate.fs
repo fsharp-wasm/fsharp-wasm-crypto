@@ -26,6 +26,19 @@ module Gate =
         | Key node -> Set.singleton node
         | AtLeast(_, gates) -> gates |> List.fold (fun found g -> Set.union found (inputs g)) Set.empty
 
+    /// The ways of opening it, each the nodes needed together.
+    let rec terms (gate: Gate) : Set<Set<string>> =
+        match gate with
+        | Key node -> Set.singleton (Set.singleton node)
+        | AtLeast(k, gates) ->
+            let both (a: Set<Set<string>>) (b: Set<Set<string>>) = Set.ofList [ for x in a do for y in b -> Set.union x y ]
+            let rec choose (k: int) (from: Set<Set<string>> list) =
+                match from with
+                | _ when k = 0 -> Set.singleton Set.empty
+                | [] -> Set.empty
+                | first :: rest -> Set.union (both first (choose (k - 1) rest)) (choose k rest)
+            choose (max 1 k) (List.map terms gates)
+
     /// Does opening it take more than one key at once?
     let rec isShared =
         function

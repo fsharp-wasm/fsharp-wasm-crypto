@@ -19,7 +19,8 @@ suite() {
   if [[ $2 != - && ($MODE == both || $MODE == wasm) ]]; then
     echo "==> WebAssembly GC: $2"
     bash build/compile.sh "$2" dist/tests
-    node "${FSHARP_WASM_DIR:?FSHARP_WASM_DIR: a checkout of fsharp-wasm; its tests/Wasm/run.mjs runs the module}/tests/Wasm/run.mjs" dist/tests/WasmTests.wasm
+    : "${FSHARP_WASM_DIR:?a checkout of fsharp-wasm, for its host of compiled modules}"
+    node build/run.mjs dist/tests/WasmTests.wasm
   fi
 }
 suite tests/FSharp.Wasm.Crypto.Tests tests/FSharp.Wasm.Crypto.WasmTests

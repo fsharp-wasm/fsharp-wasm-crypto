@@ -1,0 +1,19 @@
+{
+  "name": "@fsharp-wasm/crypto",
+  "version": "0.1.0-preview",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./js/provider.js"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.2",
+    "@noble/hashes": "^2.5.1",
+    "@noble/post-quantum": "^0.8.2"
+  },
+  "devDependencies": {
+    "@fsharp-wasm/runtime": "0.2.8-preview"
+  }
+}

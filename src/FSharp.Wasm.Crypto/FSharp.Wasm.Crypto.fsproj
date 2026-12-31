@@ -5,6 +5,12 @@
   <ItemGroup>
     <Compile Include="Gate.fs" />
     <Compile Include="Plan.fs" />
+    <Compile Include="Provider.fs" />
+    <Compile Include="Vault.fs" />
+    <Compile Include="Browser.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Wasm.Core" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="*.fsproj;**/*.fs" Exclude="obj/**;bin/**" Pack="true" PackagePath="fable/" />

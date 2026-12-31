@@ -13,14 +13,26 @@ Policy.explain school "ben" "finance"   // the unwraps that lead there
 Plan.make school changed                // { Rotate; Wrap; Retire }: what the change costs, before anything is touched
 ```
 
+A vault holds the keys of a policy and nothing secret:
+
+```fsharp
+let p = Browser.provider ()                                   // import "@fsharp-wasm/crypto" before the module starts
+let vault, plan = Vault.change p (Vault.unlock p old mine) changed old |> Result.defaultWith failwith
+let sealedText = Vault.seal p vault (Vault.unlock p vault mine) "finance" "till: 40"
+```
+
+Whoever makes a change must open every node it replaces, so give the administrating role a way into every other role.
+
 ## State (2026-12-31)
 
-There: gates (either, all, k of n), what a holder opens and why, the change plan. Checked under .NET and as WebAssembly GC, the plan against every coalition of holders over 500
-random changes.
+There: gates (either, all, k of n), what a holder opens and why, the change plan, and the vault: envelopes and epochs with X-Wing (X25519 + ML-KEM-768), AES-256-GCM and
+HKDF-SHA-256 from the noble libraries. Checked under .NET with a stand-in for the primitives, and as WebAssembly GC in Node with the real ones; the plan against every coalition
+of holders over 500 random changes.
 
-**Not there: any encryption.** Next: a provider port (seal, encapsulate, sign) on WebCrypto and .NET, envelopes and epochs on disk, a signed change log, and Teach as the first
-consumer. Algorithms planned: AES-256-GCM, X-Wing (X25519 + ML-KEM-768), Ed25519 with ML-DSA-65.
+**Not there:** signatures (until a vault is signed, whoever stores it can swap a public key and be given the next secret), saving a vault, password roots, a browser bundle.
+`@noble/post-quantum` says of itself that it has not been independently audited. Do not put real records under it yet.
 
 ```bash
+npm install
 bash build/test.sh        # FSHARP_WASM_DIR names a checkout of fsharp-wasm; wasm-tools on the PATH
 ```
