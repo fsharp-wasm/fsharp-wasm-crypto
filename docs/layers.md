@@ -31,6 +31,15 @@ Not undone by any of this: what somebody has already read or copied.
 
 `FSharp.Wasm.Crypto.Accounts.Graph.ofAccounts` already makes the policy from the roles, grants and accounts of `FSharp.Wasm.Accounts`.
 
+## Signatures and metadata
+
+Every entry says its algorithm suite, epoch and the vault revision that made it; every envelope says its suite, which is also bound into what it seals. The vault is signed
+(Ed25519 and ML-DSA-65, both must hold) with a key derived from the secret of its admin node. When that secret is replaced, the old key signs the handover to the new one. A
+reader pins the first key, obtained from somebody they trust, and the last revision seen (`Vault.verify`).
+
+Limits: somebody removed from the admin node keeps the old signing key and can sign a fork for a reader who has not seen the handover yet. Public keys of people joining must
+be checked by the admin before they are signed in. Data entries are not signed.
+
 ## Decided (2026-12-31)
 
 - **Where a root secret comes from without a passkey or device key:** by default the backend stores it sealed under the person's passphrase. A key the server holds itself
@@ -38,7 +47,7 @@ Not undone by any of this: what somebody has already read or copied.
 
 ## Sizes (measured 2026-12-31)
 
-A node secret is 32 bytes, always; unlocking does not grow it, each envelope yields the next secret. A public key is 1216 bytes, the box of one share 1180 (1576 in base64).
+A node secret is 32 bytes, always; unlocking does not grow it, each envelope yields the next secret. A public key is 1216 bytes, the box of one share 1180 (1576 in base64); a verification key is 1984 bytes, a signature 3373.
 A vault grows with the number of shares: a k-of-n gate needs k × C(n, k) of them, so keep n small (5 of 10 is 1260 boxes). An unwrap takes 2.3 ms in Node 22 on a
 4-core cloud container; phones are not measured.
 
@@ -48,5 +57,5 @@ A vault grows with the number of shares: a k-of-n gate needs k × C(n, k) of the
 
 ## Missing before real records
 
-Metadata on entries and envelopes (at least the algorithm suite, so that it can be changed), signatures (whoever stores an unsigned vault can swap a public key and be given the next secret), saving a vault, password roots, a browser bundle, and an independent
-review; `@noble/post-quantum` states that it has not been audited.
+Signed data entries (who may read a node can today also write under it), saving a vault, password roots, a browser bundle, and an independent review;
+`@noble/post-quantum` states that it has not been audited.

@@ -17,11 +17,12 @@ A vault holds the keys of a policy and nothing secret:
 
 ```fsharp
 let p = Browser.provider ()                                   // import "@fsharp-wasm/crypto" before the module starts
-let vault, plan = Vault.change p (Vault.unlock p old mine) changed old |> Result.defaultWith failwith
+let trusted = Vault.verify p trusted old |> Result.defaultWith failwith        // before using anything stored
+let vault, plan = Vault.change p (Vault.unlock p old mine) joining changed old |> Result.defaultWith failwith
 let sealedText = Vault.seal p vault (Vault.unlock p vault mine) "finance" "till: 40"
 ```
 
-Whoever makes a change must open every node it replaces, so give the administrating role a way into every other role.
+A new vault is made with `Vault.found p "role:director" joining policy`; only who holds that admin node changes and signs it. Whoever makes a change must open every node it replaces, so give the administrating role a way into every other role.
 
 Layers can be skipped (give any node a direct way into an inner one) and the keys of an `all` gate are gathered in any order: the layers are a graph, not a stack.
 
@@ -33,10 +34,10 @@ still keeps its own keyring; moving it onto the vault is the next step.
 ## State (2026-12-31)
 
 There: gates (either, all, k of n), what a holder opens and why, the change plan, and the vault: envelopes and epochs with X-Wing (X25519 + ML-KEM-768), AES-256-GCM and
-HKDF-SHA-256 from the noble libraries. Checked under .NET with a stand-in for the primitives, and as WebAssembly GC in Node with the real ones; the plan against every coalition
-of holders over 500 random changes.
+HKDF-SHA-256, every entry and envelope naming its algorithm suite, the vault signed with Ed25519 and ML-DSA-65 together (noble libraries). Checked under .NET with a stand-in
+for the primitives, and as WebAssembly GC in Node with the real ones; the plan against every coalition of holders over 500 random changes.
 
-**Not there:** signatures (until a vault is signed, whoever stores it can swap a public key and be given the next secret), saving a vault, password roots, a browser bundle.
+**Not there:** signatures of the data entries (who can read a node can also write under it), saving a vault, password roots, a browser bundle.
 `@noble/post-quantum` says of itself that it has not been independently audited. Do not put real records under it yet.
 
 ```bash

@@ -3,7 +3,9 @@
 namespace FSharp.Wasm.Crypto
 
 type Provider =
-    { Random: unit -> string
+    { /// names the algorithms; written into everything made with them, so that they can be replaced
+      Suite: string
+      Random: unit -> string
       /// secret -> public key
       Public: string -> string
       /// public key, context, secret -> box that only the matching secret opens, in that context
@@ -14,4 +16,10 @@ type Provider =
       Seal: string -> string -> string -> string
       /// secret, context, sealed -> "+" and the plain text
       Open: string -> string -> string -> string
-      Xor: string -> string -> string }
+      Xor: string -> string -> string
+      /// secret -> verification key
+      VerifyKey: string -> string
+      /// secret, message -> signature
+      Sign: string -> string -> string
+      /// verification key, message, signature
+      Verify: string -> string -> string -> bool }

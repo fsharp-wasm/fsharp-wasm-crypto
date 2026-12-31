@@ -1,41 +1,84 @@
 // The keys of a policy, as they are stored: nothing in a vault is secret.  Every node has a secret per epoch; an envelope is that secret, split
-// over the nodes of one way of opening it and wrapped to each.  A change of policy replaces exactly the secrets its `Plan` says.
+// over the nodes of one way of opening it and wrapped to each.  A change of policy replaces exactly the secrets its `Plan` says.  Only who holds the
+// secret of the vault's admin node changes it, and signs the result: whoever merely stores a vault cannot alter it unnoticed.
 namespace FSharp.Wasm.Crypto
 
 type Envelope =
     { Node: string
+      Suite: string
       /// the nodes that together open it, each with its epoch and the box holding its share
       Shares: (string * int * string) list }
 
 type Entry =
     { Epoch: int
+      Suite: string
+      /// the revision of the vault that made this epoch
+      Since: int
       Public: string
       /// the secrets of the earlier epochs, newest first, each sealed under the one after it: who holds today's key reads the past
       History: string list }
 
+/// The signing key passes on when the admin node gets a new secret: signed by the key before.
+type Handover =
+    { Revision: int
+      Next: string
+      Signature: string }
+
 type Vault =
-    { Policy: Policy
+    { Admin: string
+      Revision: int
+      Policy: Policy
       Nodes: Map<string, Entry>
-      Envelopes: Envelope list }
+      Envelopes: Envelope list
+      Trail: Handover list
+      /// verifies `Signature`
+      Signer: string
+      Signature: string }
+
+/// What a reader remembers between two looks at a vault; the first one comes from somebody they trust, not from the store.
+type Trusted =
+    { Signer: string
+      Revision: int }
 
 [<RequireQualifiedAccess>]
 module Vault =
-    let empty : Vault = { Policy = Map.empty; Nodes = Map.empty; Envelopes = [] }
-
-    /// A root (a person, a device) brings its public key; its secret stays with it.
-    let enroll (name: string) (publicKey: string) (vault: Vault) : Vault =
-        { vault with Nodes = vault.Nodes.Add(name, { Epoch = 0; Public = publicKey; History = [] }) }
-
     let private at (node: string) (epoch: int) = node + "\n" + string epoch
-    let private bound (node: string) (epoch: int) (input: string) (inputEpoch: int) = at node epoch + "\n" + at input inputEpoch
+    let private bound (suite: string) (node: string) (epoch: int) (input: string) (inputEpoch: int) =
+        suite + "\n" + at node epoch + "\n" + at input inputEpoch
+
+    // what is signed: every part with its length in front, so that no two vaults read the same
+    let private framed (parts: string list) = parts |> List.map (fun s -> string s.Length + ":" + s) |> String.concat ""
+    let rec private gate =
+        function
+        | Key node -> framed [ "key"; node ]
+        | AtLeast(k, gates) -> framed (string k :: List.map gate gates)
+    let private handover (revision: int) (next: string) = framed [ "handover"; string revision; next ]
+    let private content (v: Vault) =
+        framed
+            [ v.Admin; string v.Revision; v.Signer
+              framed [ for KeyValue(n, g) in v.Policy -> framed [ n; gate g ] ]
+              framed [ for KeyValue(n, e) in v.Nodes -> framed (n :: string e.Epoch :: e.Suite :: string e.Since :: e.Public :: e.History) ]
+              framed
+                  [ for e in v.Envelopes ->
+                        framed (e.Node :: e.Suite :: [ for input, epoch, box in e.Shares -> framed [ input; string epoch; box ] ]) ]
+              framed [ for h in v.Trail -> framed [ string h.Revision; h.Next; h.Signature ] ] ]
+
+    /// Is this vault the work of the signer one trusts, or of one it handed over to, and not older than what was seen?  Call before using a stored vault.
+    let verify (p: Provider) (trusted: Trusted) (vault: Vault) : Result<Trusted, string> =
+        let signer =
+            vault.Trail
+            |> List.fold (fun key h -> if p.Verify key (handover h.Revision h.Next) h.Signature then h.Next else key) trusted.Signer
+        if vault.Revision < trusted.Revision then Error "This vault is older than one already seen."
+        elif signer <> vault.Signer || not (p.Verify signer (content vault) vault.Signature) then Error "This vault is not signed by a key one trusts."
+        else Ok { Signer = signer; Revision = vault.Revision }
 
     /// From the secrets a holder has to all the secrets they open.  A secret that does not match the published key is not taken.
     let unlock (p: Provider) (vault: Vault) (held: Map<string, string>) : Map<string, string> =
         let tryOpen (keys: Map<string, string>) (e: Envelope) =
             let entry = vault.Nodes.[e.Node]
-            if keys.ContainsKey e.Node || not (e.Shares |> List.forall (fun (input, epoch, _) -> keys.ContainsKey input && vault.Nodes.[input].Epoch = epoch)) then keys
+            if keys.ContainsKey e.Node || e.Suite <> p.Suite || not (e.Shares |> List.forall (fun (input, epoch, _) -> keys.ContainsKey input && vault.Nodes.[input].Epoch = epoch)) then keys
             else
-                let parts = e.Shares |> List.map (fun (input, epoch, box) -> p.Unwrap keys.[input] (bound e.Node entry.Epoch input epoch) box)
+                let parts = e.Shares |> List.map (fun (input, epoch, box) -> p.Unwrap keys.[input] (bound e.Suite e.Node entry.Epoch input epoch) box)
                 if List.contains "" parts then keys
                 else
                     let secret = List.reduce p.Xor parts
@@ -49,25 +92,29 @@ module Vault =
         let pads = List.init (count - 1) (fun _ -> p.Random())
         List.fold p.Xor secret pads :: pads
 
-    /// Bring the vault to `after`, with the secrets the person making the change holds (`unlock`).  Refused, and nothing changed, when that takes a key they do not open.
-    let change (p: Provider) (held: Map<string, string>) (after: Policy) (vault: Vault) : Result<Vault * Plan, string> =
+    let private apply (p: Provider) (held: Map<string, string>) (joining: Map<string, string>) (after: Policy) (vault: Vault) =
         let plan = Plan.make vault.Policy after
+        let revision = vault.Revision + 1
         let fresh =
             after |> Seq.map (fun (KeyValue(n, _)) -> n)
             |> Seq.filter (fun n -> plan.Rotate.Contains n || not (vault.Nodes.ContainsKey n))
             |> Seq.map (fun n -> n, p.Random())
             |> Map.ofSeq
         let secrets = fresh |> Map.fold (fun (m: Map<string, string>) n s -> m.Add(n, s)) held
+        let joined =
+            joining
+            |> Map.fold (fun (nodes: Map<string, Entry>) n key ->
+                nodes.Add(n, { Epoch = 0; Suite = p.Suite; Since = revision; Public = key; History = [] })) vault.Nodes
         let nodes =
             fresh
             |> Map.fold (fun (nodes: Map<string, Entry>) n secret ->
-                let entry =
+                let epoch, history =
                     match nodes.TryFind n with
-                    | None -> { Epoch = 0; Public = p.Public secret; History = [] }
+                    | None -> 0, []
                     | Some old ->
-                        let history = if held.ContainsKey n then p.Seal secret (at n (old.Epoch + 1)) held.[n] :: old.History else old.History
-                        { Epoch = old.Epoch + 1; Public = p.Public secret; History = history }
-                nodes.Add(n, entry)) vault.Nodes
+                        old.Epoch + 1,
+                        (if held.ContainsKey n then p.Seal secret (at n (old.Epoch + 1)) held.[n] :: old.History else old.History)
+                nodes.Add(n, { Epoch = epoch; Suite = p.Suite; Since = revision; Public = p.Public secret; History = history })) joined
         let terms (node: string) = Gate.terms after.[node]
         let written = plan.Wrap |> Set.toList
         let shut =
@@ -78,7 +125,8 @@ module Vault =
                 for term in terms n do
                     for input in term do
                         if not (nodes.ContainsKey input) then yield input ]
-        if not shut.IsEmpty then Error("Changing this takes the key of: " + String.concat ", " shut)
+        if not (after.ContainsKey vault.Admin) then Error("The vault needs its admin node: " + vault.Admin)
+        elif not shut.IsEmpty then Error("Changing this takes the key of: " + String.concat ", " shut)
         elif not unknown.IsEmpty then Error("No public key is known of: " + String.concat ", " (List.distinct unknown))
         else
             let envelopes (n: string) =
@@ -87,16 +135,40 @@ module Vault =
                     let shares = split p secrets.[n] inputs.Length
                     yield
                         { Node = n
+                          Suite = p.Suite
                           Shares =
                             List.map2 (fun input share ->
                                 let epoch = nodes.[input].Epoch
-                                input, epoch, p.Wrap nodes.[input].Public (bound n nodes.[n].Epoch input epoch) share) inputs shares } ]
+                                input, epoch, p.Wrap nodes.[input].Public (bound p.Suite n nodes.[n].Epoch input epoch) share) inputs shares } ]
             let kept = vault.Envelopes |> List.filter (fun e -> after.ContainsKey e.Node && not (plan.Wrap.Contains e.Node))
-            Ok(
-                { Policy = after
-                  Nodes = plan.Retire |> Set.fold (fun (m: Map<string, Entry>) n -> m.Remove n) nodes
-                  Envelopes = kept @ List.collect envelopes written },
-                plan)
+            let signing = secrets.[vault.Admin]
+            let signer = p.VerifyKey signing
+            let trail =
+                if vault.Signer = "" || vault.Signer = signer then vault.Trail
+                else
+                    vault.Trail
+                    @ [ { Revision = revision; Next = signer; Signature = p.Sign held.[vault.Admin] (handover revision signer) } ]
+            let next =
+                { vault with
+                    Revision = revision
+                    Policy = after
+                    Nodes = plan.Retire |> Set.fold (fun (m: Map<string, Entry>) n -> m.Remove n) nodes
+                    Envelopes = kept @ List.collect envelopes written
+                    Trail = trail
+                    Signer = signer }
+            Ok({ next with Signature = p.Sign signing (content next) }, plan)
+
+    /// A new vault.  `joining` are the public keys of the roots (people, devices): their secrets stay with them.
+    let found (p: Provider) (admin: string) (joining: Map<string, string>) (policy: Policy) : Result<Vault * Plan, string> =
+        { Admin = admin; Revision = 0; Policy = Map.empty; Nodes = Map.empty; Envelopes = []; Trail = []; Signer = ""; Signature = "" }
+        |> apply p Map.empty joining policy
+
+    /// Bring a verified vault to `after`, with the secrets the person making the change holds (`unlock`).  Refused, and nothing changed, when they
+    /// do not hold the admin node or a key the change replaces.
+    let change (p: Provider) (held: Map<string, string>) (joining: Map<string, string>) (after: Policy) (vault: Vault) : Result<Vault * Plan, string> =
+        match held.TryFind vault.Admin with
+        | Some secret when p.VerifyKey secret = vault.Signer -> apply p held joining after vault
+        | _ -> Error("Only who holds " + vault.Admin + " changes this vault.")
 
     /// Seal for the holders of a node, under its current epoch.
     let seal (p: Provider) (vault: Vault) (keys: Map<string, string>) (node: string) (plain: string) : string option =
