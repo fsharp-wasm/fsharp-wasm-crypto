@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup><FwVersion Condition="'$(FwVersion)' == ''">0.2.7-preview</FwVersion></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Update="Wasmecto" Version="$(FwVersion)" />
+  </ItemGroup>
+</Project>

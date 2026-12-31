@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AssemblyName>WasmTests</AssemblyName></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FSharp.Wasm.Crypto.Tests/GateTests.fs" />
+    <Compile Include="WasmTests.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/FSharp.Wasm.Crypto/FSharp.Wasm.Crypto.fsproj" />
+    <PackageReference Include="Wasmecto" />
+  </ItemGroup>
+</Project>

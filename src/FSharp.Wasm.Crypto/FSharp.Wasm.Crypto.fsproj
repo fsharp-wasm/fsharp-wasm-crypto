@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Layered key access as data: declare who opens what, see the key changes before they happen. Pure; runs under .NET and as WebAssembly GC.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Gate.fs" />
+    <Compile Include="Plan.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="*.fsproj;**/*.fs" Exclude="obj/**;bin/**" Pack="true" PackagePath="fable/" />
+  </ItemGroup>
+</Project>
