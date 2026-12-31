@@ -25,6 +25,8 @@ Whoever makes a change must open every node it replaces, so give the administrat
 
 Layers can be skipped (give any node a direct way into an inner one) and the keys of an `all` gate are gathered in any order: the layers are a graph, not a stack.
 
+The design, what is decided and what is not: [docs/layers.md](docs/layers.md).
+
 `FSharp.Wasm.Crypto.Accounts` makes the policy from the roles, grants and accounts of `FSharp.Wasm.Accounts` (`Graph.ofAccounts`), so who may read is said once. Accounts itself
 still keeps its own keyring; moving it onto the vault is the next step.
 
